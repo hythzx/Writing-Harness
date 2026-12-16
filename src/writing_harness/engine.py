@@ -4,10 +4,10 @@ import time
 import uuid
 from collections import Counter
 
+from .evidence import Extraction, align
 from .provider import Stop
 from .scheduler import Scheduler
 from .schemas import (
-    IR,
     Config,
     CoordinationPlan,
     Draft,
@@ -304,7 +304,33 @@ async def run(
             enter("")
             return finish("needs_review" if issues or not text else "succeeded", issues)
         enter("parsed")
-        ir, _ = await ask("semantic_parse", IR, material)
+        extraction, _ = await ask("semantic_parse", Extraction, material)
+        for attempt in range(2):
+            problems = []
+            try:
+                ir = align(extraction, sources, problems)
+                break
+            except Stop as exc:
+                # Quoted text stays in expiring assets, never in the event log.
+                store.setdefault("evidence_checks", []).append(problems[:10])
+                emit(
+                    "evidence.checked",
+                    reason=exc.code,
+                    count=len(problems),
+                    retrying=not attempt,
+                )
+                if attempt:
+                    raise
+                feedback = dict(
+                    material,
+                    correction={
+                        "instruction": "重新从原始资料提取完整语义。下列引用未能核对，请纠正对应引句和原词。逐字引用，保持事实、实体、数字和否定，不得杜撰或为通过检查而省略必保内容。",
+                        "issues": problems[:10],
+                    },
+                )
+                extraction, _ = await ask(
+                    "semantic_parse", Extraction, feedback, retry=False
+                )
         units = parse_units(ir, sources, request.mode)
         store["ir"] = ir.model_dump()
         enter("planned")
