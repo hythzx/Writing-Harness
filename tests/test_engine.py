@@ -5,7 +5,6 @@ import pytest
 from writing_harness import RunRequest, defaults, run
 from writing_harness.cli import main
 from writing_harness.provider import MockProvider, Stop, endpoint
-from writing_harness.schemas import Budget
 
 
 def request(text="作者认为 2026 年不会涨价。", **kw):
@@ -115,20 +114,45 @@ def test_fault(reason, n):
     assert len(ops) == n and result.status != "succeeded"
 
 
-def test_parallel_budget():
+def test_no_cumulative_limits():
     req = RunRequest(
         mode="generate",
-        sources=[dict(source_id=str(i), text="资料") for i in range(5)],
-        budget=Budget(max_calls=4),
+        sources=[dict(source_id=str(i), text="资料") for i in range(25)],
     )
-    result, _, _ = invoke(req=req)
-    assert result.usage["calls"] == 4 and result.issues == ["budget_exhausted"]
+
+    class Metered(MockProvider):
+        async def generate(self, r):
+            raw, _ = await super().generate(r)
+            return raw, (1000, 20)
+
+    result = asyncio.run(run(req, adapters={"mock": Metered()}))
+    assert result.status == "succeeded"
+    assert result.usage["calls"] == 104
+    assert result.usage["tokens"] == 106080
+    assert result.usage["estimated_cost_usd"] is None
+
+
+def test_partial_usage():
+    class Partial(MockProvider):
+        async def generate(self, r):
+            raw, _ = await super().generate(r)
+            return raw, None if r.operation == "final_check" else (32, 32)
+
+    cfg = defaults()
+    for m in cfg.models.values():
+        m.input_per_million = m.output_per_million = 1
+    result = asyncio.run(run(request(), cfg, adapters={"mock": Partial()}))
+    assert result.status == "succeeded"
+    assert result.usage["known_tokens"] == 448
+    assert result.usage["unknown_usage_calls"] == 1
+    assert result.usage["tokens"] is result.usage["estimated_cost_usd"] is None
 
 
 def test_price():
-    req = request(budget=Budget(max_estimated_cost_usd="0.01"))
+    req = request()
     result, _, _ = invoke(req=req)
-    assert result.issues == ["unknown_price"] and not result.usage["calls"]
+    assert result.status == "succeeded"
+    assert result.usage["estimated_cost_usd"] is None
     cfg = defaults()
     for m in cfg.models.values():
         m.input_per_million = m.output_per_million = 1

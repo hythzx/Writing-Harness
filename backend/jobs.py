@@ -6,8 +6,6 @@ import uuid
 from fastapi import HTTPException
 
 from writing_harness import Config, RunRequest, run
-from writing_harness.engine import check_budget
-from writing_harness.provider import Stop
 
 from .storage import dump, now
 
@@ -15,9 +13,23 @@ from .storage import dump, now
 def unpack(snapshot):
     return Config.model_validate(
         {
-            k: {i: {f: x for f, x in v.items() if f != "version"} for i, v in d.items()}
+            k: {
+                i: {
+                    f: x
+                    for f, x in v.items()
+                    if f != "version" and not (k == "policies" and f == "budget")
+                }
+                for i, v in d.items()
+            }
             for k, d in snapshot.items()
         }
+    )
+
+
+def stored_request(asset):
+    # Pre-upgrade snapshots remain immutable. Only strip the retired field on replay.
+    return RunRequest.model_validate(
+        {k: v for k, v in asset["request"].items() if k != "budget"}
     )
 
 
@@ -69,27 +81,12 @@ class Jobs:
             != 1
         ):
             raise HTTPException(422, "mixed_mock_live")
-        b = req.budget or p.budget
-        try:
-            check_budget(b, p.budget)
-        except Stop:
-            raise HTTPException(422, "budget_limit")
-        if b.max_calls > s["max_calls"] or b.max_total_tokens > s["max_total_tokens"]:
-            raise HTTPException(422, "budget_limit")
         for route in p.routing.values():
 
             def ready(name):
                 m = cfg.models[name]
                 provider = cfg.providers[m.provider]
-                return (
-                    m.enabled
-                    and provider.enabled
-                    and provider.allow_data
-                    and (
-                        b.max_estimated_cost_usd is None
-                        or None not in (m.input_per_million, m.output_per_million)
-                    )
-                )
+                return m.enabled and provider.enabled and provider.allow_data
 
             if not any(map(ready, route)):
                 raise HTTPException(422, "route_unavailable")
@@ -100,7 +97,7 @@ class Jobs:
             mode=req.mode,
             profile_id=req.profile_id,
             routing_policy_id=req.routing_policy_id,
-            budget=b.model_dump(mode="json"),
+            global_concurrency=s["global_concurrency"],
             version=raw["config_version"],
         )
         with db.db:
@@ -148,14 +145,16 @@ class Jobs:
 
         try:
             asset = db.asset(i)
-            cfg = unpack(json.loads(row["snapshot"])["config"])
+            snapshot = json.loads(row["snapshot"])
+            cfg = unpack(snapshot["config"])
             result = await run(
-                RunRequest.model_validate(asset["request"]),
+                stored_request(asset),
                 cfg,
                 run_id=i,
                 observer=observe,
                 assets=asset,
                 pool=self.pool,
+                global_concurrency=snapshot.get("global_concurrency", 16),
             )
             with db.db:
                 asset["text"] = result.text

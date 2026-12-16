@@ -126,3 +126,87 @@ def test_snapshot_limit_retry(client):
     assert retry["run_id"] != a["run_id"]
     c.get(retry["events_url"].split("v1/")[1])
     assert c.get("runs/" + retry["run_id"]).json()["parent"] == a["run_id"]
+
+
+def test_usage_only_api(client):
+    c = client
+    assert "budget" not in c.get("openapi.json").text
+    assert "budget" not in c.get("routing-policies").text
+    assert c.post("runs", json={**payload, "budget": {}}).status_code == 422
+    assert (
+        c.patch("settings", json={"global_concurrency": 0, "version": 1}).status_code
+        == 422
+    )
+    assert (
+        c.patch("settings", json={"global_concurrency": 3, "version": 1}).status_code
+        == 200
+    )
+    r = c.post("runs", json=payload).json()
+    path = "runs/" + r["run_id"]
+    c.get(path + "/events")
+    detail = c.get(path).json()
+    assert detail["snapshot"]["global_concurrency"] == 3
+    assert "budget" not in detail["snapshot"]
+    assert detail["summary"]["usage"]["tokens"] is None
+
+
+def test_upgrade_with_legacy_queue(tmp_path, monkeypatch):
+    import json
+
+    path = str(tmp_path / "legacy.db")
+    db = Store(path)
+    policy = db.items("policies")["balanced"]
+    policy.pop("version")
+    policy["budget"] = {"max_calls": 1}
+    with db.db:
+        db.save("policies", "balanced", 2, policy)
+        db.save(
+            "settings",
+            "local",
+            2,
+            dict(
+                max_calls=1,
+                max_total_tokens=1,
+                ttl_minutes=7,
+                retention_days=12,
+                queue_limit=5,
+            ),
+        )
+        db.db.execute("update alembic_version set version_num='0001'")
+        snap = dict(
+            config=db.snapshot(),
+            budget=policy["budget"],
+            profile_id="news",
+            routing_policy_id="balanced",
+            mode="generate",
+        )
+        db.db.execute(
+            "insert into runs(id,status,retention,snapshot) values('old','queued','retain_content',?)",
+            (json.dumps(snap),),
+        )
+        db.db.execute(
+            "insert into assets values('old',null,?)",
+            (json.dumps(dict(request={**payload, "budget": policy["budget"]})),),
+        )
+    db.close()
+    monkeypatch.setenv("WH_DB", path)
+    monkeypatch.setenv("WH_PASSWORD", "only-for-testing")
+    web.attempts.clear()
+    with TestClient(
+        web.app, base_url=web.origin + prefix, headers={"origin": web.origin}
+    ) as c:
+        c.headers["X-CSRF-Token"] = c.post(
+            "auth/login", json=dict(password="only-for-testing")
+        ).json()["csrf"]
+        settings = c.get("settings").json()
+        assert settings["ttl_minutes"] == 7 and settings["global_concurrency"] == 16
+        assert "max_calls" not in settings
+        assert "budget" not in c.get("routing-policies/balanced").json()
+        c.get("runs/old/events")
+        old = c.get("runs/old").json()
+        assert old["status"] == "succeeded" and old["snapshot"] == snap
+        retry = c.post("runs/old/retry").json()
+        child = "runs/" + retry["run_id"]
+        c.get(child + "/events")
+        new = c.get(child).json()
+        assert new["status"] == "succeeded" and "budget" not in new["snapshot"]

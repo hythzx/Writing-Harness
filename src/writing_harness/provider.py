@@ -13,7 +13,8 @@ from .schemas import Model, Provider
 
 
 class Stop(Exception):
-    def __init__(self, code, delay=0):
+    def __init__(self, code, delay=0, *, usage=None):
+        self.usage = usage
         self.code = code
         self.delay = delay
         super().__init__(code)
@@ -121,17 +122,23 @@ class OpenAIProvider:
                         if len(buf) > 4000000:
                             raise Stop("invalid_response")
                     obj = json.loads(buf)
-                    raw = obj["choices"][0]["message"]["content"]
-                    if not isinstance(raw, str) or key in raw:
-                        raise Stop("invalid_response")
-                    usage = obj.get("usage") or {}
-                    tokens = (
-                        usage.get("prompt_tokens"),
-                        usage.get("completion_tokens"),
-                    )
-                    return json.loads(raw), tokens if all(
-                        type(t) == int and t >= 0 for t in tokens
-                    ) else None
+                    usage = obj.get("usage")
+                    tokens = None
+                    if isinstance(usage, dict):
+                        pair = (
+                            usage.get("prompt_tokens"),
+                            usage.get("completion_tokens"),
+                        )
+                        if all(type(t) == int and t >= 0 for t in pair):
+                            tokens = pair
+                    # The service may bill even malformed model output.
+                    try:
+                        raw = obj["choices"][0]["message"]["content"]
+                        if not isinstance(raw, str) or key in raw:
+                            raise ValueError
+                        return json.loads(raw), tokens
+                    except (KeyError, IndexError, TypeError, ValueError):
+                        raise Stop("invalid_response", usage=tokens) from None
         except httpx.TimeoutException:
             raise Stop("timeout") from None
         except httpx.HTTPError:

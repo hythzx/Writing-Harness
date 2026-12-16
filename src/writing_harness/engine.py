@@ -95,19 +95,6 @@ def errors(text, units, ev, threshold, original, report=False):
     return problems
 
 
-def check_budget(b, limit):
-    require(
-        b.max_calls <= limit.max_calls
-        and b.max_total_tokens <= limit.max_total_tokens
-        and (
-            limit.max_estimated_cost_usd is None
-            or b.max_estimated_cost_usd is not None
-            and b.max_estimated_cost_usd <= limit.max_estimated_cost_usd
-        ),
-        "budget_limit",
-    )
-
-
 async def run(
     request: RunRequest,
     config: Config | None = None,
@@ -116,6 +103,7 @@ async def run(
     assets=None,
     adapters=None,
     pool=None,
+    global_concurrency=16,
     run_id=None,
     strategy="E5",
 ) -> RunResult:
@@ -128,8 +116,6 @@ async def run(
         for i in route
     }
     require(len(types) == 1, "mixed_mock_live")
-    budget = request.budget or policy.budget
-    check_budget(budget, policy.budget)
     rid = run_id or uuid.uuid4().hex
     started = time.monotonic()
     stage = ""
@@ -167,7 +153,7 @@ async def run(
         rt.candidate_count = 1
     if strategy != "E5":
         rt.dynamic = False
-    scheduler = Scheduler(cfg, policy, budget, emit, adapters, pool)
+    scheduler = Scheduler(cfg, policy, emit, adapters, pool, global_concurrency)
     ask = scheduler.ask
     store = {} if assets is None else assets
     sources = {s.source_id: s.text for s in request.sources}

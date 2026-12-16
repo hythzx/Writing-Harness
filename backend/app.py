@@ -26,7 +26,7 @@ from writing_harness.provider import (
 )
 from writing_harness.schemas import ID, Model, Policy, Profile, Provider, Schema, Text
 
-from .jobs import Jobs, digest, unpack
+from .jobs import Jobs, digest, stored_request, unpack
 from .storage import Store, now
 
 PREFIX = "/api/v1"
@@ -205,8 +205,7 @@ class Settings(Schema):
     ttl_minutes: int = Field(ge=1, le=1440)
     retention_days: int = Field(ge=1, le=3650)
     queue_limit: int = Field(ge=1, le=100)
-    max_calls: int = Field(ge=1, le=500)
-    max_total_tokens: int = Field(ge=1, le=2000000)
+    global_concurrency: int = Field(ge=1, le=16)
 
 
 @api.get("/settings")
@@ -335,7 +334,7 @@ async def retry(i: str, r: Request):
     if not row(i)["finished_at"]:
         raise HTTPException(409, "busy")
     return jobs.submit(
-        RunRequest.model_validate(asset(i)["request"]),
+        stored_request(asset(i)),
         r.headers.get("idempotency-key"),
         i,
     )

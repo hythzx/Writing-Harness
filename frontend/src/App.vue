@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { NSpin } from "naive-ui";
 import {
   Feather,
@@ -92,10 +92,6 @@ const simulated = computed(() => {
         .flat()
         .some((i) => snap.providers[snap.models[i].provider].type === "mock")
     : mock.value;
-});
-const budget = ref<any>({});
-watch(policyData, (p) => {
-  if (p) budget.value = { ...p.budget };
 });
 const active = computed(() => detail.value && !detail.value.finished_at);
 const events = computed<any[]>(() => detail.value?.events || []);
@@ -245,13 +241,6 @@ function submit(retry = "") {
           profile_id: profile.value,
           routing_policy_id: policy.value,
           retention: retain.value ? "retain_content" : "metadata_only",
-          budget: {
-            ...budget.value,
-            max_estimated_cost_usd:
-              budget.value.max_estimated_cost_usd === ""
-                ? null
-                : budget.value.max_estimated_cost_usd,
-          },
         };
     const fingerprint = retry + JSON.stringify(body);
     if (pending !== fingerprint) {
@@ -387,26 +376,6 @@ function resize(e: PointerEvent, side: number) {
               {{ v.name }}策略
             </option>
           </select>
-          <details class="budget">
-            <summary>预算</summary>
-            <section class="sheet">
-              <label
-                >调用次数<input
-                  type="number"
-                  v-model="budget.max_calls" /></label
-              ><label
-                >Token 上限<input
-                  type="number"
-                  v-model="budget.max_total_tokens" /></label
-              ><label
-                >美元上限<input
-                  type="number"
-                  step="any"
-                  placeholder="不限"
-                  v-model="budget.max_estimated_cost_usd"
-              /></label>
-            </section>
-          </details>
           <span class="grow" /><label title="默认仅短期保留正文"
             ><input
               type="checkbox"
@@ -531,9 +500,16 @@ function resize(e: PointerEvent, side: number) {
                 }}　调用 {{ usage?.calls || 0 }} 次　{{ elapsed }} s
               </p>
               <p>
-                {{ usage?.tokens || 0 }} tokens{{
-                  usage?.estimated_tokens ? "（含估算）" : ""
-                }}
+                <span v-if="usage?.tokens == null"
+                  >Token 用量未知<span v-if="usage?.known_tokens"
+                    >（已知 {{ usage.known_tokens }}）</span
+                  ></span
+                >
+                <span v-else
+                  >{{ usage.tokens }} tokens{{
+                    usage.estimated_tokens ? "（历史估算）" : ""
+                  }}</span
+                >
                 ·
                 {{
                   usage?.estimated_cost_usd == null
@@ -542,7 +518,7 @@ function resize(e: PointerEvent, side: number) {
                 }}
               </p>
               <p v-if="detail?.summary?.issues?.length" class="needs_review">
-                {{ detail.summary.issues.join(" / ") }} · 请核对资料、配置及预算
+                {{ detail.summary.issues.join(" / ") }} · 请核对资料及模型配置
               </p>
               <button v-if="detail" @click="show = true">
                 查看执行明细 <ChevronRight />

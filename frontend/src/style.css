@@ -231,16 +231,6 @@ input[type="checkbox"] {
   width: 15px;
   height: 15px;
 }
-.budget {
-  position: relative;
-  color: #52635f;
-  font-size: 13px;
-}
-.budget section {
-  position: absolute;
-  z-index: 5;
-  min-width: 270px;
-}
 .brief {
   background: white;
   border: 1px solid var(--line);
@@ -410,8 +400,7 @@ footer {
   flex: none;
 }
 .drawer label,
-.login label,
-.budget label {
+.login label {
   justify-content: space-between;
   margin: 9px 0;
   flex-wrap: wrap;
@@ -559,16 +548,6 @@ pre {
   }
   .columns section.visible {
     display: flex;
-  }
-  .budget section {
-    right: 0;
-  }
-  .budget {
-    position: static;
-  }
-  .budget section {
-    left: 12px;
-    right: 12px;
   }
   .sheet {
     padding: 14px;

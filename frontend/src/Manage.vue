@@ -40,11 +40,7 @@ const labels: Record<string, string> = {
   rules: "写作规则",
   format: "格式",
   runtime: "执行参数",
-  budget: "预算",
   routing: "模型顺序（逗号分隔）",
-  max_calls: "调用上限",
-  max_total_tokens: "Token 上限",
-  max_estimated_cost_usd: "费用上限（美元，留空不限）",
   candidate_count: "候选数",
   max_attempts_per_module: "每模块最大尝试次数",
   max_concurrency: "并发数",
@@ -53,6 +49,7 @@ const labels: Record<string, string> = {
   dynamic: "质量不达标时升级",
   ttl_minutes: "临时正文保存分钟数",
   retention_days: "任务保留天数",
+  global_concurrency: "全局推理并发上限（1–16）",
   queue_limit: "排队及运行总上限",
   semantic_parse: "语义解析",
   expression_plan: "表达规划",
@@ -92,13 +89,8 @@ watch(kind, () => (editing.value = false));
 function save() {
   s.act(async () => {
     const data = clone(draft.value);
-    for (const obj of [data, data.budget].filter(Boolean))
-      for (const k of [
-        "input_per_million",
-        "output_per_million",
-        "max_estimated_cost_usd",
-      ])
-        if (obj[k] === "") obj[k] = null;
+    for (const k of ["input_per_million", "output_per_million"])
+      if (data[k] === "") data[k] = null;
     if (create.value) data.id = id.value;
     await s.api(
       kind.value +
