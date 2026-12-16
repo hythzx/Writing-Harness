@@ -1,6 +1,5 @@
 import asyncio
 import ipaddress
-import json
 import os
 import socket
 from dataclasses import dataclass
@@ -10,14 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .schemas import Model, Provider
-
-
-class Stop(Exception):
-    def __init__(self, code, delay=0, *, usage=None):
-        self.usage = usage
-        self.code = code
-        self.delay = delay
-        super().__init__(code)
+from .streaming import Stop, completion
 
 
 @dataclass
@@ -29,6 +21,7 @@ class InferenceRequest:
     schema: dict
     data: dict
     timeout_s: int
+    first_token_timeout_s: int | None = None
 
 
 class InferenceProvider(Protocol):
@@ -73,12 +66,21 @@ class OpenAIProvider:
         key = os.getenv(r.provider.credential_ref[4:])
         if not key:
             raise Stop("missing_key")
-        url, u = await endpoint(r.provider.base_url)
+        first_s = r.first_token_timeout_s or r.timeout_s
+        try:
+            url, u = await asyncio.wait_for(
+                endpoint(r.provider.base_url), min(15, first_s)
+            )
+        except TimeoutError:
+            raise Stop("timeout", phase="dns") from None
         body = dict(
             model=r.model.model,
             messages=r.messages,
             max_tokens=r.model.max_output_tokens,
+            stream=True,
         )
+        if r.provider.stream_usage:
+            body["stream_options"] = {"include_usage": True}
         if r.model.structured_output:
             body["response_format"] = {
                 "type": "json_schema",
@@ -86,15 +88,25 @@ class OpenAIProvider:
             }
         try:
             async with httpx.AsyncClient(
-                timeout=r.timeout_s, trust_env=False, follow_redirects=False
+                timeout=httpx.Timeout(first_s, connect=min(15, first_s), read=None),
+                trust_env=False,
+                follow_redirects=False,
             ) as client:
-                async with client.stream(
-                    "POST",
-                    url,
-                    json=body,
-                    headers={"Authorization": "Bearer " + key, "Host": u.netloc},
-                    extensions={"sni_hostname": u.hostname},
-                ) as response:
+                async with (
+                    asyncio.timeout(first_s) as headers,
+                    client.stream(
+                        "POST",
+                        url,
+                        json=body,
+                        headers={
+                            "Accept": "text/event-stream",
+                            "Authorization": "Bearer " + key,
+                            "Host": u.netloc,
+                        },
+                        extensions={"sni_hostname": u.hostname},
+                    ) as response,
+                ):
+                    headers.reschedule(None)
                     if response.status_code in (401, 403):
                         raise Stop("authentication")
                     if response.status_code == 429:
@@ -116,35 +128,13 @@ class OpenAIProvider:
                         raise Stop("provider_error")
                     if response.status_code != 200:
                         raise Stop("request_rejected")
-                    buf = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        buf.extend(chunk)
-                        if len(buf) > 4000000:
-                            raise Stop("invalid_response")
-                    obj = json.loads(buf)
-                    usage = obj.get("usage")
-                    tokens = None
-                    if isinstance(usage, dict):
-                        pair = (
-                            usage.get("prompt_tokens"),
-                            usage.get("completion_tokens"),
-                        )
-                        if all(type(t) == int and t >= 0 for t in pair):
-                            tokens = pair
-                    # The service may bill even malformed model output.
-                    try:
-                        raw = obj["choices"][0]["message"]["content"]
-                        if not isinstance(raw, str) or key in raw:
-                            raise ValueError
-                        return json.loads(raw), tokens
-                    except (KeyError, IndexError, TypeError, ValueError):
-                        raise Stop("invalid_response", usage=tokens) from None
-        except httpx.TimeoutException:
-            raise Stop("timeout") from None
+                    return await completion(response, key, first_s, r.timeout_s)
+        except httpx.ConnectTimeout:
+            raise Stop("timeout", phase="connect") from None
+        except (httpx.TimeoutException, TimeoutError):
+            raise Stop("timeout", phase="headers") from None
         except httpx.HTTPError:
             raise Stop("transport") from None
-        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
-            raise Stop("invalid_response") from None
 
 
 class MockProvider:

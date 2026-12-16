@@ -8,6 +8,7 @@ providers:
     credential_ref: ''
     enabled: true
     allow_data: true
+    stream_usage: true
     concurrency_limit: 4
 models:
   light:
@@ -121,6 +122,8 @@ policies:
       max_attempts_per_module: 3
       max_concurrency: 4
       timeout_s: 60
+      first_token_timeout_s: 120
+      total_timeout_s: 600
       threshold: 0.85
       dynamic: true
   economy:
@@ -151,6 +154,8 @@ policies:
       max_attempts_per_module: 3
       max_concurrency: 4
       timeout_s: 60
+      first_token_timeout_s: 120
+      total_timeout_s: 600
       threshold: 0.85
       dynamic: true
   quality:
@@ -177,5 +182,7 @@ policies:
       max_attempts_per_module: 3
       max_concurrency: 4
       timeout_s: 60
+      first_token_timeout_s: 120
+      total_timeout_s: 600
       threshold: 0.85
       dynamic: true

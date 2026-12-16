@@ -239,6 +239,7 @@ def test_direct_http(monkeypatch):
         monkeypatch.setenv("WH_KEY_TEST", "test-fixture")
         p = Provider(
             name="test",
+            stream_usage=False,
             type="openai_compatible",
             base_url=url,
             credential_ref="env:WH_KEY_TEST",
@@ -259,6 +260,8 @@ def test_direct_http(monkeypatch):
                 )
             )
             assert reply == ({"operations": []}, (101, 10))
+            assert requests[0][2]["stream"] is True
+            assert "stream_options" not in requests[0][2]
             assert requests[0][:2] == ("/v1/chat/completions", "Bearer test-fixture")
         finally:
             server.shutdown()

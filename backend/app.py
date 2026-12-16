@@ -415,10 +415,11 @@ async def probe(i: str):
                     [{"role": "user", "content": "Return JSON {}"}],
                     {"type": "object", "properties": {}},
                     {},
-                    8,
+                    15,
+                    60,
                 )
             ),
-            8,
+            90,
         )
     except Stop as e:
         raise HTTPException(422, e.code)

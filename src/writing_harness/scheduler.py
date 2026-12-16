@@ -92,7 +92,9 @@ class Scheduler:
                 reason = "context_limit"
                 continue
             priced = None not in (m.input_per_million, m.output_per_million)
-            request = InferenceRequest(op, m, p, messages, spec, data, rt.timeout_s)
+            request = InferenceRequest(
+                op, m, p, messages, spec, data, rt.timeout_s, rt.first_token_timeout_s
+            )
             for attempt in range(1 + int(retry)):
                 async with AsyncExitStack() as stack:
                     await stack.enter_async_context(self.limit)
@@ -111,12 +113,15 @@ class Scheduler:
                     fault = Stop("cancelled")
                     try:
                         raw, usage = await asyncio.wait_for(
-                            self.adapters[p.type].generate(request), rt.timeout_s
+                            self.adapters[p.type].generate(request),
+                            rt.total_timeout_s
+                            if p.type == "openai_compatible"
+                            else rt.timeout_s,
                         )
                         answer = schema.model_validate(raw, strict=True)
                         fault = None
                     except TimeoutError:
-                        fault = Stop("timeout")
+                        fault = Stop("timeout", phase="total")
                     except Stop as e:
                         fault = e
                         usage = e.usage
@@ -145,6 +150,7 @@ class Scheduler:
                             route_index=route.index(name),
                             latency_ms=int((time.monotonic() - start) * 1000),
                             error=fault.code if fault else None,
+                            timeout_phase=fault.phase if fault else None,
                             actual_tokens=usage,
                             estimated_cost_usd=str(cost) if cost is not None else None,
                             price_version=m.price_version,
