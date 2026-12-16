@@ -1,0 +1,19 @@
+services:
+  writing:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: writing-harness:${WH_TAG:-local}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${WH_PORT:-8080}:8080"
+    volumes:
+      - writing-data:/app/data
+    mem_limit: 1g
+    cpus: 2
+    stop_grace_period: 40s
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  writing-data:
