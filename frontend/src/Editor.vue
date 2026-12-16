@@ -6,6 +6,7 @@ import { minimalSetup } from "codemirror";
 const props = defineProps<{
   modelValue: string;
   label: string;
+  locked: boolean;
   hint: string;
 }>();
 const emit = defineEmits(["update:modelValue"]);
@@ -18,6 +19,7 @@ onMounted(
       doc: props.modelValue,
       extensions: [
         minimalSetup,
+        EditorView.editable.of(!props.locked),
         markdown(),
         placeholder(props.hint),
         EditorView.lineWrapping,

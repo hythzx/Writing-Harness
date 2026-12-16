@@ -256,7 +256,9 @@ function submit(retry = "") {
     const fingerprint = retry + JSON.stringify(body);
     if (pending !== fingerprint) {
       pending = fingerprint;
-      key = crypto.randomUUID();
+      key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
     }
     const ans = await s.api(
       retry ? "runs/" + retry + "/retry" : "runs",
@@ -435,7 +437,8 @@ function resize(e: PointerEvent, side: number) {
             :disabled="active"
             placeholder="写作意图（选填），例如保留原有语气，压缩到 200 字以内"
             aria-label="写作意图"
-          /><small v-if="simulated">离线模拟 · 回放原文</small>
+          /><small v-if="mock">离线模拟 · 回放原文</small
+          ><small v-else>真实模型 · 可能计费</small>
         </div>
         <div class="mobile tabs">
           <button
@@ -470,6 +473,8 @@ function resize(e: PointerEvent, side: number) {
             </h3>
             <Editor
               v-model="source"
+              :key="(detail?.id || 'new') + String(!!active)"
+              :locked="!!active"
               label="原始资料"
               :hint="
                 detail && !detail.assets
@@ -513,6 +518,9 @@ function resize(e: PointerEvent, side: number) {
               </div>
             </div>
             <div class="metrics">
+              <p v-if="detail">
+                {{ simulated ? "本次为模拟运行" : "本次为真实推理" }}
+              </p>
               <b :class="detail?.status">{{
                 reconnecting ? "正在重连" : states[detail?.status] || "等待执行"
               }}</b>
@@ -562,6 +570,8 @@ function resize(e: PointerEvent, side: number) {
             </h3>
             <Editor
               v-model="output"
+              :key="(detail?.id || 'new') + String(!!active)"
+              :locked="!!active"
               label="最终文本"
               hint="执行完成后，正文将显示在这里。"
             />

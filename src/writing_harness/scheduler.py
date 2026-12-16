@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from decimal import Decimal
 
 from .provider import InferenceRequest, MockProvider, OpenAIProvider, Stop
@@ -14,6 +14,28 @@ PROMPTS = {
     "final_check": "逐项核对全文与原始资料、必保语义、格式和跨段一致性。识别虚构、遗漏、否定、归属、限定、指代错误。评分 0 到 1。",
 }
 WRITE = "按写作意图、文体和模块任务写出正文。仅表达指定单元，保留数字、否定、观点和限定，不添加推论。不要过程描述。"
+
+
+class Capacity:
+    """Share in-flight requests across runs without freezing the first policy's limit."""
+
+    def __init__(self):
+        self.changed = asyncio.Condition()
+        self.active = []
+
+    @asynccontextmanager
+    async def slot(self, limit):
+        async with self.changed:
+            await self.changed.wait_for(
+                lambda: len(self.active) < min([limit, *self.active])
+            )
+            self.active.append(limit)
+        try:
+            yield
+        finally:
+            async with self.changed:
+                self.active.remove(limit)
+                self.changed.notify_all()
 
 
 class Scheduler:
@@ -86,7 +108,7 @@ class Scheduler:
                         ("m:" + name, m.concurrency_limit),
                     ]:
                         await stack.enter_async_context(
-                            self.pool.setdefault(key, asyncio.Semaphore(n))
+                            self.pool.setdefault(key, Capacity()).slot(n)
                         )
                     # No await between the budget check and reservation on the single event loop.
                     cost = price(count, m.max_output_tokens)

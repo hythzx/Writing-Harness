@@ -247,3 +247,24 @@ def test_negative_independent_of_score():
 
     result, _, _ = invoke(mutate)
     assert result.status == "needs_review" and result.issues == ["negation"]
+
+
+def test_shared_capacity_respects_active_snapshots():
+    from writing_harness.scheduler import Capacity
+
+    async def exercise():
+        pool = Capacity()
+        entered = asyncio.Event()
+
+        async def second():
+            async with pool.slot(3):
+                entered.set()
+
+        async with pool.slot(1):
+            task = asyncio.create_task(second())
+            await asyncio.sleep(0)
+            assert not entered.is_set()
+        await task
+        assert entered.is_set()
+
+    asyncio.run(exercise())
