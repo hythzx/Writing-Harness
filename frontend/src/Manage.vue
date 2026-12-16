@@ -44,7 +44,10 @@ const labels: Record<string, string> = {
   candidate_count: "候选数",
   max_attempts_per_module: "每模块最大尝试次数",
   max_concurrency: "并发数",
-  timeout_s: "超时秒数",
+  timeout_s: "流式空闲超时（秒）",
+  first_token_timeout_s: "首个输出等待（秒）",
+  total_timeout_s: "单次请求总超时（秒）",
+  stream_usage: "请求流式 Token 统计",
   threshold: "语义阈值",
   dynamic: "质量不达标时升级",
   ttl_minutes: "临时正文保存分钟数",
@@ -73,6 +76,11 @@ function open(k: string, copy = false) {
       ? rows.value
       : rows.value[k] || Object.values(rows.value)[0],
   );
+  if (kind.value === "providers") draft.value.stream_usage ??= true;
+  if (kind.value === "routing-policies") {
+    draft.value.runtime.first_token_timeout_s ??= 120;
+    draft.value.runtime.total_timeout_s ??= 600;
+  }
   if (copy) {
     delete draft.value.version;
     if (draft.value.name) draft.value.name += " 副本";

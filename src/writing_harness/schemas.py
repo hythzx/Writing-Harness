@@ -58,6 +58,7 @@ class Provider(Schema):
     credential_ref: str = Field("", pattern=r"^(env:WH_KEY_[A-Z0-9_]+)?$")
     enabled: bool = True
     allow_data: bool = False
+    stream_usage: bool = True
     concurrency_limit: int = Field(4, ge=1, le=16)
 
     @model_validator(mode="after")
@@ -99,7 +100,9 @@ class Runtime(Schema):
     candidate_count: int = Field(2, ge=1, le=5)
     max_attempts_per_module: int = Field(3, ge=1, le=8)
     max_concurrency: int = Field(4, ge=1, le=16)
-    timeout_s: int = Field(60, ge=1, le=180)
+    timeout_s: int = Field(60, ge=1, le=600)
+    first_token_timeout_s: int = Field(120, ge=1, le=600)
+    total_timeout_s: int = Field(600, ge=1, le=3600)
     threshold: Score = 0.85
     dynamic: bool = True
 

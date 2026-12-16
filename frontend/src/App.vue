@@ -44,6 +44,14 @@ const states: any = {
   needs_review: "待复核",
   succeeded: "已通过",
 };
+const timeoutPhases: Record<string, string> = {
+  dns: "域名解析",
+  connect: "连接",
+  headers: "响应头",
+  first_token: "首个输出",
+  stream_idle: "流式空闲",
+  total: "请求总时长",
+};
 const stages: any = {
   received: "接收资料",
   parsed: "语义解析",
@@ -589,7 +597,12 @@ function resize(e: PointerEvent, side: number) {
             >
               {{ e.module_id }} {{ e.operation || e.kind }} · {{ e.model_id }}
               {{ e.latency_ms != null ? e.latency_ms + " ms" : "" }}
-              {{ e.score }} {{ e.error || e.reason || e.issues }}
+              {{ e.score }}
+              {{
+                e.timeout_phase
+                  ? timeoutPhases[e.timeout_phase] + "超时"
+                  : e.error || e.reason || e.issues
+              }}
             </p>
             <details v-for="k in ['assets', 'snapshot', 'revisions', 'events']">
               <summary>
