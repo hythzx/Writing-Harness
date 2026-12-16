@@ -59,8 +59,7 @@ class Store:
                         ttl_minutes=60,
                         retention_days=30,
                         queue_limit=32,
-                        max_calls=100,
-                        max_total_tokens=100000,
+                        global_concurrency=16,
                     ),
                 )
             self.clean()

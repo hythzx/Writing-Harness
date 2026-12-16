@@ -16,10 +16,12 @@ with sync_playwright() as p:
 
     click("登录")
     click("载入示例")
+    assert t.get_by_text("预算", exact=True).count() == 0
     click("开始改写")
     t.get_by_text("已通过", exact=True).first.wait_for()
     t.reload()
     t.get_by_text("已通过", exact=True).first.wait_for()
+    t.get_by_text("Token 用量未知", exact=False).first.wait_for()
     t.screenshot(path="/tmp/desk.png")
     t.locator('[aria-label="最终文本"]').press("End")
     t.keyboard.insert_text("修改")

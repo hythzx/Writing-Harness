@@ -123,11 +123,6 @@ policies:
       timeout_s: 60
       threshold: 0.85
       dynamic: true
-    budget:
-      schema_version: '0.1'
-      max_calls: 100
-      max_total_tokens: 100000
-      max_estimated_cost_usd: null
   economy:
     schema_version: '0.1'
     name: 经济
@@ -158,11 +153,6 @@ policies:
       timeout_s: 60
       threshold: 0.85
       dynamic: true
-    budget:
-      schema_version: '0.1'
-      max_calls: 100
-      max_total_tokens: 100000
-      max_estimated_cost_usd: null
   quality:
     schema_version: '0.1'
     name: 高质量
@@ -189,8 +179,3 @@ policies:
       timeout_s: 60
       threshold: 0.85
       dynamic: true
-    budget:
-      schema_version: '0.1'
-      max_calls: 100
-      max_total_tokens: 100000
-      max_estimated_cost_usd: null

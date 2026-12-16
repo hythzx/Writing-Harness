@@ -31,12 +31,6 @@ class Source(Schema):
     metadata: dict[str, str] = {}
 
 
-class Budget(Schema):
-    max_calls: int = Field(100, ge=1, le=500)
-    max_total_tokens: int = Field(100000, ge=1, le=2000000)
-    max_estimated_cost_usd: Money | None = None
-
-
 class RunRequest(Schema):
     mode: Literal["generate", "rewrite"]
     sources: list[Source] = Field(min_length=1, max_length=50)
@@ -45,7 +39,6 @@ class RunRequest(Schema):
     intent: str = Field("", max_length=2000)
     retention: Literal["metadata_only", "retain_content"] = "metadata_only"
     config_version: str = "local"
-    budget: Budget | None = None
 
     @model_validator(mode="after")
     def validate_sources(self):
@@ -115,7 +108,6 @@ class Policy(Schema):
     name: Text
     routing: dict[str, list[ID]]
     runtime: Runtime = Runtime()
-    budget: Budget = Budget()
 
     @model_validator(mode="after")
     def valid(self):

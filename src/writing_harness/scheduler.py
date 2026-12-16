@@ -39,24 +39,32 @@ class Capacity:
 
 
 class Scheduler:
-    def __init__(self, cfg, policy, budget, emit, adapters=None, pool=None):
-        self.cfg, self.policy, self.budget, self.emit = cfg, policy, budget, emit
+    def __init__(
+        self, cfg, policy, emit, adapters=None, pool=None, global_concurrency=16
+    ):
+        self.cfg, self.policy, self.emit = cfg, policy, emit
+        if not 1 <= global_concurrency <= 16:
+            raise ValueError("global_concurrency")
+        self.global_concurrency = global_concurrency
         self.adapters = adapters or {
             "mock": MockProvider(),
             "openai_compatible": OpenAIProvider(),
         }
         self.pool = {} if pool is None else pool
         self.limit = asyncio.Semaphore(policy.runtime.max_concurrency)
-        self.calls = self.tokens = self.estimated = 0
+        self.calls = self.tokens = self.unknown_calls = 0
         self.cost = Decimal(0)
-        self.unknown = False
+        self.unknown_cost = False
 
     def usage(self):
         return dict(
             calls=self.calls,
-            tokens=self.tokens,
-            estimated_tokens=self.estimated,
-            estimated_cost_usd=None if self.unknown else str(self.cost),
+            tokens=None if self.unknown_calls else self.tokens,
+            known_tokens=self.tokens,
+            unknown_usage_calls=self.unknown_calls,
+            estimated_cost_usd=None
+            if self.unknown_cost or not self.calls
+            else str(self.cost),
         )
 
     async def ask(self, op, schema, data, index=0, module="", retry=True):
@@ -80,49 +88,24 @@ class Scheduler:
             if not (m.enabled and p.enabled and p.allow_data):
                 continue
             count = size + (len(json.dumps(spec)) if m.structured_output else 0)
-            reserve = count + m.max_output_tokens
-            if reserve > m.context_limit:
+            if count + m.max_output_tokens > m.context_limit:
                 reason = "context_limit"
                 continue
             priced = None not in (m.input_per_million, m.output_per_million)
-            cap = self.budget.max_estimated_cost_usd
-            if not priced and cap is not None:
-                reason = "unknown_price"
-                continue
-
-            def price(a, b):
-                return (
-                    (a * m.input_per_million + b * m.output_per_million)
-                    / Decimal(1000000)
-                    if priced
-                    else Decimal(0)
-                )
-
             request = InferenceRequest(op, m, p, messages, spec, data, rt.timeout_s)
             for attempt in range(1 + int(retry)):
                 async with AsyncExitStack() as stack:
                     await stack.enter_async_context(self.limit)
                     for key, n in [
-                        ("global", 16),
+                        ("global", self.global_concurrency),
                         ("p:" + m.provider, p.concurrency_limit),
                         ("m:" + name, m.concurrency_limit),
                     ]:
                         await stack.enter_async_context(
                             self.pool.setdefault(key, Capacity()).slot(n)
                         )
-                    # No await between the budget check and reservation on the single event loop.
-                    cost = price(count, m.max_output_tokens)
-                    if (
-                        self.calls >= self.budget.max_calls
-                        or self.tokens + reserve > self.budget.max_total_tokens
-                        or (cap is not None and self.cost + cost > cap)
-                    ):
-                        raise Stop("budget_exhausted")
                     self.calls += 1
                     number = self.calls
-                    self.tokens += reserve
-                    self.cost += cost
-                    self.unknown |= not priced
                     start = time.monotonic()
                     usage = None
                     fault = Stop("cancelled")
@@ -136,14 +119,22 @@ class Scheduler:
                         fault = Stop("timeout")
                     except Stop as e:
                         fault = e
+                        usage = e.usage
                     except ValueError:
                         fault = Stop("invalid_response")
                     finally:
-                        if usage:
-                            self.tokens += sum(usage) - reserve
-                            self.cost += price(*usage) - cost
+                        cost = None
+                        if usage is None:
+                            self.unknown_calls += 1
                         else:
-                            self.estimated += reserve
+                            self.tokens += sum(usage)
+                            if priced:
+                                cost = (
+                                    usage[0] * m.input_per_million
+                                    + usage[1] * m.output_per_million
+                                ) / Decimal(1000000)
+                                self.cost += cost
+                        self.unknown_cost |= cost is None
                         self.emit(
                             "usage.updated",
                             operation=op,
@@ -155,13 +146,10 @@ class Scheduler:
                             latency_ms=int((time.monotonic() - start) * 1000),
                             error=fault.code if fault else None,
                             actual_tokens=usage,
+                            estimated_cost_usd=str(cost) if cost is not None else None,
                             price_version=m.price_version,
                             usage=self.usage(),
                         )
-                    if self.tokens > self.budget.max_total_tokens or (
-                        cap is not None and self.cost > cap
-                    ):
-                        raise Stop("budget_exhausted")
                     if not fault:
                         return answer, name
                 if (
