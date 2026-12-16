@@ -91,7 +91,7 @@ Python 是唯一工作流控制者；模型仅提供受限结构化响应。模�
 InferenceRequest: request_id, run_id, task_id, operation, model_id, messages, response_schema, max_output_tokens, timeout_s, temperature(optional).
 InferenceResponse: status, structured_output, provider_request_id(optional), resolved_model, usage(input/output tokens or unknown), latency_ms, error(optional).
 
-首期实现 OpenAI-compatible HTTP adapter 与 MockProvider；其他原生 API adapter 按需要加入。不同 API 的 structured output 能力由配置声明并经测试，不支持时使用 JSON 文本解析加严格校验，不能宣称服务端强制 schema。网络错误分为 authentication、rate_limit、timeout、transport、invalid_response、provider_error、budget_exhausted。鉴权错误不盲目重试；429 遵循可用 Retry-After 并受截止时间约束；请求超时可能已计费。
+首期实现 OpenAI-compatible HTTP adapter 与 MockProvider；其他原生 API adapter 按需要加入。不同 API 的 structured output 能力由配置声明并经测试，不支持时使用 JSON 文本解析加严格校验，不能宣称服务端强制 schema。网络错误分为 authentication、rate_limit、timeout、transport、invalid_response、provider_error。鉴权错误不盲目重试；429 遵循可用 Retry-After 并受截止时间约束；请求超时可能已计费。
 
 ## 6. 异构推理调度
 
