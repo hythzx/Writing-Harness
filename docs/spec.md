@@ -1,6 +1,6 @@
 # Writing Harness 技术规格（SPEC）
 
-版本：v0.2 | 日期：2026-12-16 | 状态：拟实施规格，未实现
+版本：v0.3 | 日期：2026-12-16 | 状态：拟实施规格，未实现
 关联：[PRD](requirements.md) · [治理方案](governance.md)
 
 ## 1. 架构决策
@@ -25,7 +25,7 @@
           |
     Run Report / Feedback / Benchmark
 
-Python 是唯一工作流控制者；模型仅提供受限结构化响应。模型不得决定跳过阶段、调用工具或变更预算。
+Python 是唯一工作流控制者；模型仅提供受限结构化响应。模型不得决定跳过阶段或调用工具。
 
 ## 2. 模块和目录
 
@@ -34,7 +34,7 @@ Python 是唯一工作流控制者；模型仅提供受限结构化响应。模�
     deploy/                   # Dockerfile 与 Compose 配置
     src/writing_harness/       # 无 Web/数据库依赖的核心包
       core/{parser,planner,generator,analyzer,scorer,coordinator,composer}.py
-      inference/{protocol,registry,provider,scheduler,budget}.py
+      inference/{protocol,registry,provider,scheduler}.py
       runtime/{engine,state,storage}.py
       schemas/
       profiles/
@@ -52,7 +52,7 @@ Python 是唯一工作流控制者；模型仅提供受限结构化响应。模�
 
 | 对象 | 必需字段及语义 |
 | --- | --- |
-| RunRequest | mode(generate/rewrite), sources[], profile_id, intent, config_version, budget |
+| RunRequest | mode(generate/rewrite), sources[], profile_id, intent, config_version |
 | Source | source_id, text, origin, optional metadata；原始内容不可变 |
 | SemanticUnit | unit_id, kind(reported_fact/opinion/inference/background/rhetoric), proposition, evidence_refs[], required, certainty, protected_literals[], dependencies[] |
 | EvidenceRef | source_id, start, end；范围合法且引用可追溯 |
@@ -108,11 +108,11 @@ CapabilityRegistry 记录中文表达、事实抽取、语义评估、结构化�
 
 路由过程：
 1. 筛选满足能力、上下文、数据权限和可用性约束的模型。
-2. 按操作类型、复杂度、质量历史及预算选择起始模型；静态配置优先，动态策略可关闭。
-3. 原子预留预算与并发额度，调用模型。
+2. 按操作类型、复杂度、质量历史选择起始模型；静态配置优先，动态策略可关闭。
+3. 获取并发许可，调用模型。
 4. 执行硬约束和语义质量检查。
-5. 可修复错误允许一次同级重试；重复质量失败升级至下一级可用模型；每任务最多 3 次生成调用（示例默认值），评价调用单独受全局预算约束。
-6. 高级模型仍失败、无可用路由或预算耗尽时返回 needs_review/failed，记录原因。
+5. 可修复错误允许一次同级重试；重复质量失败升级至下一级可用模型；每任务最多 3 次生成调用（示例默认值），评价及修复调用同样使用有限重试与修复轮次。
+6. 高级模型仍失败或无可用路由时返回 needs_review/failed，记录原因。
 
 升级针对失败模块，不重跑成功模块。不得为了省钱自动降级必需的高风险评估。传输故障与质量失败分别统计；故障切换不得绕过数据权限。避免候选生成模型成为唯一评估者，高风险问题可使用独立强模型或人工。
 
@@ -156,16 +156,12 @@ CapabilityRegistry 记录中文表达、事实抽取、语义评估、结构化�
       candidate_count: 2
       max_repair_rounds: 2
       timeout_s: 60
-    budget:
-      max_calls: 100
-      max_total_tokens: 100000
-      max_estimated_cost_usd: 1.0
 
-配置启动时校验引用、能力、价格、阈值及预算。示例预算非推荐值；真实运行需明确价格或使用仅 token/调用预算的配置。费用硬上限启用时，未知价格模型不得进入该路由。
+配置启动时校验引用、能力、可选价格与质量阈值。缺少价格不影响模型调用，费用统计标记为未知。
 
-## 7. 预算与并发
+## 7. 用量统计与并发
 
-预算由 Python 统一维护，包含所有生成、评价、修复、重试调用。派发前按输入估算及最大输出预留 token/费用，原子扣减可用额度；完成后按供应商 usage 结算，未知用量按保守预留值记录。供应商计费、隐藏推理 token、超时及估算误差可能使账单高于预估；报告区分估算与实际可获取用量，不承诺绝对账单上限。超时取消尽力而为，远端可能继续执行。每模型和全局并发均有限制。
+Python 记录所有生成、评价、修复与重试调用的供应商 usage、耗时及可选价格，据此计算估算费用；未知用量或价格明确标记未知。超时请求可能已计费，取消尽力而为，远端可能继续执行。每模型和全局并发均有限制。保留单次请求输出长度、超时、有限重试及修复轮次等运行稳定性约束。
 
 ## 8. 质量门禁与整合
 
@@ -194,15 +190,15 @@ news：事实、具体功能、来源归属优先，避免无数据趋势、重�
 
 ## 12. 测试与评测规格
 
-单测：IR schema、来源范围、计划覆盖、路由、预算并发预留、升级、取消、操作白名单、输出原子性、密钥脱敏。
+单测：IR schema、来源范围、计划覆盖、路由、并发控制、升级、取消、操作白名单、输出原子性、密钥脱敏。
 集成：MockProvider 模拟正常/429/超时/非法 JSON/低质量/鉴权失败；真实 API 用显式 opt-in，默认 CI 无网络无密钥。
-回归：Firmkit/Homelo 示例、否定数字、引述观点、日期、跨模块指代、已有自然文本、输入提示注入、超长文本、预算耗尽。
-对照：A 直接生成，B Humanizer，C 模块单候选，D 模块多候选；E1 全强模型，E2 全轻量，E3 固定异构，E4 复杂度路由，E5 质量驱动升级。控制模型、输入、文体、数据划分；同时报告等预算与实际预算结果。以人工盲评、语义错误、修改量、成本及延迟评价，模型评分仅辅助。门槛参考 PRD，基线测量后冻结。
+回归：Firmkit/Homelo 示例、否定数字、引述观点、日期、跨模块指代、已有自然文本、输入提示注入、超长文本。
+对照：A 直接生成，B Humanizer，C 模块单候选，D 模块多候选；E1 全强模型，E2 全轻量，E3 固定异构，E4 复杂度路由，E5 质量驱动升级。控制模型、输入、文体、数据划分；报告实际用量、估算费用及质量结果。以人工盲评、语义错误、修改量、成本及延迟评价，模型评分仅辅助。门槛参考 PRD，基线测量后冻结。
 
 ## 13. 实施顺序与完成定义
 
 1. schema、配置、MockProvider、状态机及测试。
-2. 直接 API adapter、预算管理、模型注册与静态路由。
+2. 直接 API adapter、模型注册与静态路由。
 3. Parser/Planner、模块生成、硬校验、评分与动态升级。
 4. 全局协调、Python 合并、最终检查、CLI/报告。
 5. 三种文体策略、评测框架、离线 CI、真实模型实验。
@@ -216,7 +212,7 @@ news：事实、具体功能、来源归属优先，避免无数据趋势、重�
 
 前端 Vue 3、TypeScript、Vite、Naive UI、Pinia、CodeMirror 6；图表按需引入 ECharts。后端 FastAPI、Pydantic、SQLAlchemy、Alembic、SQLite；Python asyncio 运行队列及模型请求。首期单用户、单后端进程、单实例部署，不引入 Redis/Celery。版本锁定在实际开发中完成。
 
-前端只访问同源 /api/v1；不直接访问模型供应商，不持有 API Key。应用服务将持久化配置解析为不可变 RunRequest，调用 SDK；核心引擎通过注入 RunObserver、CancellationToken 和 StoragePort 输出进度，禁止依赖 FastAPI 或 ORM。CLI 可使用本地配置和文件存储独立运行。服务端为运行状态、预算和决策的唯一权威，浏览器断开不取消任务。
+前端只访问同源 /api/v1；不直接访问模型供应商，不持有 API Key。应用服务将持久化配置解析为不可变 RunRequest，调用 SDK；核心引擎通过注入 RunObserver、CancellationToken 和 StoragePort 输出进度，禁止依赖 FastAPI 或 ORM。CLI 可使用本地配置和文件存储独立运行。服务端为运行状态和决策的唯一权威，浏览器断开不取消任务。
 
 ## 15. 前端页面及交互规范
 
@@ -226,7 +222,7 @@ news：事实、具体功能、来源归属优先，避免无数据趋势、重�
 | /runs | 任务历史 | 分页、状态及日期筛选、重试为新任务、删除 |
 | /runs/:id | 任务详情 | 阶段时间线、模块、模型、候选及质量问题（内容已保留时）、调用及费用统计 |
 | /models | 模型管理 | 供应商与模型分别管理，配置表单、连接测试、启用及停用 |
-| /routing | 调度策略 | 各阶段模型顺序、能力要求、升级、预算、并发配置 |
+| /routing | 调度策略 | 各阶段模型顺序、能力要求、升级、并发配置 |
 | /profiles | 文体管理 | 内置策略只读、复制、自定义版本、预览 |
 | /settings | 系统设置 | 登录状态、数据保留、导出删除、部署信息 |
 | /experiments | 实验中心 | v0.2 扩展；首期保留 CLI 实验能力 |
@@ -253,11 +249,11 @@ news：事实、具体功能、来源归属优先，避免无数据趋势、重�
 | POST /runs/{id}/revisions | 保存用户编辑副本，标注未重新校验 |
 | DELETE /runs/{id} | 仅删除终态运行及所属资产 |
 | GET/POST /providers; GET/PATCH/DELETE /providers/{id} | 供应商 CRUD |
-| POST /providers/{id}/test | 有限预算、超时和限流的连通性测试 |
+| POST /providers/{id}/test | 超时和限流的连通性测试 |
 | GET/POST /models; GET/PATCH/DELETE /models/{id} | 模型 CRUD |
 | GET/POST /routing-policies; GET/PATCH/DELETE /routing-policies/{id} | 路由策略及版本 |
 | GET/POST /profiles; GET/PATCH/DELETE /profiles/{id} | 文体策略及版本 |
-| GET/PATCH /settings | 数据保留、全局额度等配置 |
+| GET/PATCH /settings | 数据保留、全局并发等配置 |
 | GET /health/live; GET /health/ready | 最小健康信息，不泄露配置 |
 
 POST /runs 请求示例（源文本为占位值）：
@@ -268,15 +264,14 @@ POST /runs 请求示例（源文本为占位值）：
       "profile_id":"news",
       "routing_policy_id":"balanced",
       "intent":"",
-      "retention":"metadata_only",
-      "budget":{"max_calls":30,"max_total_tokens":20000}
+      "retention":"metadata_only"
     }
 
-请求可使用 Idempotency-Key；相同用户、键及请求摘要返回原运行，摘要不一致返回 409；前端重发须复用同一键。服务端校验策略引用、预算上限、输入字数、请求体大小、模型能力及数据发送授权。PATCH 配置携带版本号或 If-Match，冲突返回 409/412；被历史引用的配置使用停用或软删除，不破坏快照。常见状态码 400/422 输入错误、401 未认证、403 禁止访问、404 不存在、409 冲突、410 内容已清除、429 超出额度、503 服务不可用。
+请求可使用 Idempotency-Key；相同用户、键及请求摘要返回原运行，摘要不一致返回 409；前端重发须复用同一键。服务端校验策略引用、输入字数、请求体大小、模型能力及数据发送授权。PATCH 配置携带版本号或 If-Match，冲突返回 409/412；被历史引用的配置使用停用或软删除，不破坏快照。常见状态码 400/422 输入错误、401 未认证、403 禁止访问、404 不存在、409 冲突、410 内容已清除、429 请求限流或队列已满、503 服务不可用。
 
 ## 17. 异步任务与 SSE
 
-应用层状态 queued -> running -> succeeded / needs_review / failed / cancelled；running 下包含原有引擎阶段状态。取消先设置 cancelling 标志，停止新任务派发，尽力取消正在执行的请求并结算预算；完成与取消竞争采用事务条件更新，终态不可逆。服务重启时未执行 queued 可恢复；先前 running 标为 interrupted（failed 的错误原因），不自动重复调用供应商；用户显式重试产生新运行。首期不提供跨进程断点续跑。
+应用层状态 queued -> running -> succeeded / needs_review / failed / cancelled；running 下包含原有引擎阶段状态。取消先设置 cancelling 标志，停止新任务派发，尽力取消正在执行的请求并记录可获取的用量；完成与取消竞争采用事务条件更新，终态不可逆。服务重启时未执行 queued 可恢复；先前 running 标为 interrupted（failed 的错误原因），不自动重复调用供应商；用户显式重试产生新运行。首期不提供跨进程断点续跑。
 
 使用 SQLite 持久化队列、状态及元数据事件，单实例 worker 以事务领取任务；限制队列长度、同时运行数、全局/供应商/模型并发。SSE 采用同源会话 Cookie 鉴权，Content-Type: text/event-stream，事件有单调递增的 run 内 seq：
 
@@ -306,7 +301,7 @@ POST /runs 请求示例（源文本为占位值）：
 | idempotency_keys | user_id、key、request_digest、run_id、expires_at；联合唯一键 |
 | settings | key、value_json、version |
 
-索引：runs(user_id,created_at)、runs(status,created_at)、inference_calls(run_id)、run_events(run_id,seq)、run_assets(expires_at)。运行快照固定模型标识、路由/文体版本、价格、预算，不包含凭证值。模型配置变化不影响已有运行快照；凭证撤销即时生效。删除运行应级联清理资产、事件、调用及修订，历史引用可置空或保存非正文标识。删除策略须说明备份保留期，不能保证已备份数据即时消失。
+索引：runs(user_id,created_at)、runs(status,created_at)、inference_calls(run_id)、run_events(run_id,seq)、run_assets(expires_at)。运行快照固定模型标识、路由/文体版本、价格，不包含凭证值。模型配置变化不影响已有运行快照；凭证撤销即时生效。删除运行应级联清理资产、事件、调用及修订，历史引用可置空或保存非正文标识。删除策略须说明备份保留期，不能保证已备份数据即时消失。
 
 默认 metadata_only：持久保留运行元数据及脱敏事件；正文仅在当前会话/短期资产中保存，默认 TTL 建议 1 小时（可配置）；显式 retain_content 才允许长期历史详情。前端明确展示选择，不默认记录候选正文日志。用户主动保存修订属于明确保存动作。资产到期清理、运行删除、导出需测试。
 
@@ -325,7 +320,7 @@ POST /runs 请求示例（源文本为占位值）：
 ## 21. Web 验收与发布门禁
 
 - MockProvider 端到端：登录、配置两级以上模型、提交生成/改写、观察升级及 SSE、获取结果、编辑副本、查看历史。
-- 断线、刷新、重复提交、取消竞争、进程重启、队列满、预算耗尽、模型停用、配置版本冲突均有确定状态。
+- 断线、刷新、重复提交、取消竞争、进程重启、队列满、模型停用、配置版本冲突均有确定状态。
 - 测试密钥不回显、未登录接口拒绝、CSRF、恶意 Markdown、endpoint 安全、正文 TTL/删除、保留配置快照。
 - Compose 重建保留数据库；备份恢复后历史与配置一致；密钥缺失时明确报错。
 - 三种文体回归及 A–E 实验工具不因 Web 接入而失效；真实 API 实验显式启用。
@@ -333,4 +328,9 @@ POST /runs 请求示例（源文本为占位值）：
 
 ## 22. 版本记录
 
-v0.1：核心引擎及直接 API 异构推理规格。v0.2：增加 Web 产品形态、前后端分离、REST/SSE、数据库、认证、安全部署与端到端验收。原核心治理协议保持，具体依赖版本、运行额度、TTL、UI 细节仍需开发验证。
+v0.1：核心引擎及直接 API 异构推理规格。v0.2：增加 Web 产品形态、前后端分离、REST/SSE、数据库、认证、安全部署与端到端验收。原核心治理协议保持，具体依赖版本、并发配置、TTL、UI 细节仍需开发验证。
+
+
+## 本次范围调整
+
+2026-12-16：按用户决定，首期不建设预算管理、费用或累计 Token 限额、预算预留/扣减、预算耗尽状态及相关配置界面。保留模型价格、实际可获取的 Token 用量、估算费用、质量和延迟统计，用于异构推理实验；保留并发、超时、取消及有限重试等运行稳定性机制。预算管理如有实际需求再另行立项，不作为当前版本的验收条件。
