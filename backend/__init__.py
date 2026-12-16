@@ -1,0 +1,1 @@
+"""Single-user web application."""

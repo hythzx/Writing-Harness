@@ -1,0 +1,196 @@
+schema_version: '0.1'
+providers:
+  offline:
+    schema_version: '0.1'
+    name: 离线模拟
+    type: mock
+    base_url: ''
+    credential_ref: ''
+    enabled: true
+    allow_data: true
+    concurrency_limit: 4
+models:
+  light:
+    schema_version: '0.1'
+    provider: offline
+    model: light
+    tier: L1
+    capabilities:
+    - semantic_parse
+    - expression_plan
+    - simple_generate
+    - complex_generate
+    - semantic_evaluate
+    - global_coordinate
+    - final_check
+    context_limit: 65536
+    max_output_tokens: 2048
+    structured_output: false
+    concurrency_limit: 2
+    enabled: true
+    input_per_million: null
+    output_per_million: null
+    price_version: unknown
+  standard:
+    schema_version: '0.1'
+    provider: offline
+    model: standard
+    tier: L2
+    capabilities:
+    - semantic_parse
+    - expression_plan
+    - simple_generate
+    - complex_generate
+    - semantic_evaluate
+    - global_coordinate
+    - final_check
+    context_limit: 65536
+    max_output_tokens: 2048
+    structured_output: false
+    concurrency_limit: 2
+    enabled: true
+    input_per_million: null
+    output_per_million: null
+    price_version: unknown
+  strong:
+    schema_version: '0.1'
+    provider: offline
+    model: strong
+    tier: L3
+    capabilities:
+    - semantic_parse
+    - expression_plan
+    - simple_generate
+    - complex_generate
+    - semantic_evaluate
+    - global_coordinate
+    - final_check
+    context_limit: 65536
+    max_output_tokens: 2048
+    structured_output: false
+    concurrency_limit: 2
+    enabled: true
+    input_per_million: null
+    output_per_million: null
+    price_version: unknown
+profiles:
+  news:
+    schema_version: '0.1'
+    name: 新闻摘要
+    rules: 保留来源归属和具体事实，删除重复总结，不推断趋势。
+    language: 简体中文
+    format: 纯文本或 Markdown
+  technical:
+    schema_version: '0.1'
+    name: 技术文档
+    rules: 保留术语、版本、限制、逻辑关系和代码。
+    language: 简体中文
+    format: 纯文本或 Markdown
+  report:
+    schema_version: '0.1'
+    name: 工作日报
+    rules: 仅列实际开发事项，不写扫描过程或虚构进度。
+    language: 简体中文
+    format: 项目名独占一行，下接 1、2、等分行编号事项。
+policies:
+  balanced:
+    schema_version: '0.1'
+    name: 均衡
+    routing:
+      semantic_parse:
+      - strong
+      expression_plan:
+      - strong
+      simple_generate:
+      - light
+      - standard
+      - strong
+      complex_generate:
+      - standard
+      - strong
+      semantic_evaluate:
+      - standard
+      - strong
+      global_coordinate:
+      - strong
+      final_check:
+      - strong
+    runtime:
+      schema_version: '0.1'
+      candidate_count: 2
+      max_attempts_per_module: 3
+      max_concurrency: 4
+      timeout_s: 60
+      threshold: 0.85
+      dynamic: true
+    budget:
+      schema_version: '0.1'
+      max_calls: 100
+      max_total_tokens: 100000
+      max_estimated_cost_usd: null
+  economy:
+    schema_version: '0.1'
+    name: 经济
+    routing:
+      semantic_parse:
+      - strong
+      expression_plan:
+      - strong
+      simple_generate:
+      - light
+      - standard
+      - strong
+      complex_generate:
+      - standard
+      - strong
+      semantic_evaluate:
+      - standard
+      - strong
+      global_coordinate:
+      - strong
+      final_check:
+      - strong
+    runtime:
+      schema_version: '0.1'
+      candidate_count: 1
+      max_attempts_per_module: 3
+      max_concurrency: 4
+      timeout_s: 60
+      threshold: 0.85
+      dynamic: true
+    budget:
+      schema_version: '0.1'
+      max_calls: 100
+      max_total_tokens: 100000
+      max_estimated_cost_usd: null
+  quality:
+    schema_version: '0.1'
+    name: 高质量
+    routing:
+      semantic_parse:
+      - strong
+      expression_plan:
+      - strong
+      simple_generate:
+      - strong
+      complex_generate:
+      - strong
+      semantic_evaluate:
+      - strong
+      global_coordinate:
+      - strong
+      final_check:
+      - strong
+    runtime:
+      schema_version: '0.1'
+      candidate_count: 3
+      max_attempts_per_module: 3
+      max_concurrency: 4
+      timeout_s: 60
+      threshold: 0.85
+      dynamic: true
+    budget:
+      schema_version: '0.1'
+      max_calls: 100
+      max_total_tokens: 100000
+      max_estimated_cost_usd: null

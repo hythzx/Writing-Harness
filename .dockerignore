@@ -1,0 +1,17 @@
+**
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/*.json
+!frontend/*.ts
+!frontend/index.html
+!src/
+!src/writing_harness/
+!src/writing_harness/*.py
+!pyproject.toml
+!backend/
+!backend/*.py
+!backend/migrations/
+!backend/migrations/*.py
+!backend/migrations/versions/
+!backend/migrations/versions/*.py

@@ -1,0 +1,32 @@
+name: Offline checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pip install '.[web,test]'
+      - run: pytest -q
+      - run: writing-harness benchmark --strategy all --dataset benchmarks/sample.jsonl --output /tmp/results.jsonl
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - name: Compose smoke test
+        run: |
+          echo "WH_PASSWORD=$(openssl rand -hex 24)" > .env
+          docker compose up --build --wait
+          pip install playwright
+          playwright install --with-deps chromium
+          set -a; . ./.env; set +a
+          python tests/browser.py
+          docker compose exec -T writing python -m backend.storage /tmp/backup.db
+          docker compose up --force-recreate --wait
+          docker compose exec -T writing python -c "import sqlite3; assert sqlite3.connect('/app/data/writing.db').execute('select count(*) from revisions').fetchone()[0] == 1"
+          docker compose down -v
