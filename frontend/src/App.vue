@@ -44,6 +44,11 @@ const states: any = {
   needs_review: "待复核",
   succeeded: "已通过",
 };
+const evidenceMessages: Record<string, string> = {
+  unsupported_literal:
+    "需保留的原词未在对应引文中找到。请在执行明细核对原词和引文。",
+  invalid_evidence: "引用无法在原文中唯一定位。请在执行明细核对来源及引句。",
+};
 const timeoutPhases: Record<string, string> = {
   dns: "域名解析",
   connect: "连接",
@@ -199,6 +204,7 @@ async function load(i: string) {
     "candidate.evaluated",
     "stage.started",
     "stage.completed",
+    "evidence.checked",
     "usage.updated",
     "coordination.applied",
   ])
@@ -526,7 +532,11 @@ function resize(e: PointerEvent, side: number) {
                 }}
               </p>
               <p v-if="detail?.summary?.issues?.length" class="needs_review">
-                {{ detail.summary.issues.join(" / ") }} · 请核对资料及模型配置
+                {{
+                  detail.summary.issues
+                    .map((code: string) => evidenceMessages[code] || code)
+                    .join(" / ")
+                }}
               </p>
               <button v-if="detail" @click="show = true">
                 查看执行明细 <ChevronRight />
@@ -590,6 +600,23 @@ function resize(e: PointerEvent, side: number) {
             >
               导出任务 JSON
             </button>
+            <section
+              v-for="(checks, index) in detail.assets?.evidence_checks"
+              :key="index"
+            >
+              <h4>第 {{ Number(index) + 1 }} 次引文核对</h4>
+              <div v-for="issue in checks">
+                <b>{{ issue.unit_id }}</b>
+                <template v-if="issue.literal != null">
+                  <p>待核对原词「{{ issue.literal }}」</p>
+                  <p v-for="quote in issue.quotes">引文「{{ quote }}」</p>
+                </template>
+                <p v-else>
+                  来源 {{ issue.source_id }} ·
+                  {{ issue.quote || "位置 " + issue.start + "–" + issue.end }}
+                </p>
+              </div>
+            </section>
             <p
               v-for="e in events.filter(
                 (e) => e.operation || e.score != null || e.reason,

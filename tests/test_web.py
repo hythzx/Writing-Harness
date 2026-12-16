@@ -210,3 +210,25 @@ def test_upgrade_with_legacy_queue(tmp_path, monkeypatch):
         c.get(child + "/events")
         new = c.get(child).json()
         assert new["status"] == "succeeded" and "budget" not in new["snapshot"]
+
+
+def test_evidence_details_follow_asset_retention(client, monkeypatch):
+    from writing_harness.provider import MockProvider
+
+    generate = MockProvider.generate
+
+    async def mismatch(self, req):
+        data, usage = await generate(self, req)
+        if req.operation == "semantic_parse":
+            data["units"][0]["protected_literals"] = ["未出现的地名"]
+        return data, usage
+
+    monkeypatch.setattr(MockProvider, "generate", mismatch)
+    path = "runs/" + client.post("runs", json=payload).json()["run_id"]
+    events = client.get(path + "/events").text
+    assert "evidence.checked" in events and "未出现的地名" not in events
+    detail = client.get(path).json()
+    assert detail["status"] == "needs_review"
+    assert detail["summary"]["issues"] == ["unsupported_literal"]
+    assert detail["assets"]["evidence_checks"][0][0]["literal"] == "未出现的地名"
+    assert "未出现的地名" not in client.get("runs").text

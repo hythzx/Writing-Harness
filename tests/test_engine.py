@@ -295,3 +295,93 @@ def test_shared_capacity_respects_active_snapshots():
         assert entered.is_set()
 
     asyncio.run(exercise())
+
+
+def test_quote_anchors_override_bad_offsets_and_preserve_original_spelling():
+    text = "❄️\r\n南京发布“２０２６”预报。"
+    assets = {}
+
+    def mutate(r, d):
+        if r.operation == "semantic_parse":
+            d["units"][0].update(
+                evidence_refs=[
+                    dict(source_id="s", quote='南京发布"2026"预报。', start=0, end=999)
+                ],
+                protected_literals=[" 2026 "],
+            )
+
+    fake = Fake(mutate)
+    result = asyncio.run(run(request(text), adapters={"mock": fake}, assets=assets))
+    assert result.status == "succeeded" and fake.ops.count("semantic_parse") == 1
+    unit = assets["ir"]["units"][0]
+    ref = unit["evidence_refs"][0]
+    assert text[ref["start"] : ref["end"]] == "南京发布“２０２６”预报。"
+    assert unit["protected_literals"] == ["２０２６"]
+
+
+def test_inclusive_endpoint_repaired_without_inference():
+    def mutate(r, d):
+        if r.operation == "semantic_parse":
+            u = d["units"][0]
+            u["evidence_refs"][0]["end"] -= 1
+            u["protected_literals"] = ["南京"]
+
+    result, _, ops = invoke(mutate, req=request("今天到南京"))
+    assert result.status == "succeeded" and ops.count("semantic_parse") == 1
+
+
+def test_corrected_extraction_continues_with_original_ir_contract():
+    def mutate(r, d):
+        if r.operation == "semantic_parse":
+            u = d["units"][0]
+            if "correction" in r.data:
+                assert r.data["correction"]["issues"][0]["literal"] == "金陵"
+                u.update(
+                    evidence_refs=[dict(source_id="s", quote="南京下雪了。")],
+                    protected_literals=["南京"],
+                )
+            else:
+                u["protected_literals"] = ["金陵"]
+
+    result, events, ops = invoke(mutate, req=request("南京下雪了。"))
+    assert result.status == "succeeded" and ops[:3] == [
+        "semantic_parse",
+        "semantic_parse",
+        "expression_plan",
+    ]
+    assert "金陵" not in str(events) and "南京" not in str(events)
+
+
+@pytest.mark.parametrize(
+    "quote,word,code",
+    [
+        ("南京下雪了。", "北京", "unsupported_literal"),
+        ("南京下雪了。", "2027", "unsupported_literal"),
+        ("下雪了。", "南京", "invalid_evidence"),
+        ("虚构的引文", "南京", "invalid_evidence"),
+    ],
+)
+def test_unverified_words_and_ambiguous_quotes_do_not_pass(quote, word, code):
+    assets = {}
+    events = []
+
+    def mutate(r, d):
+        if r.operation == "semantic_parse":
+            d["units"][0].update(
+                evidence_refs=[dict(source_id="s", quote=quote)],
+                protected_literals=[word],
+            )
+
+    fake = Fake(mutate)
+    result = asyncio.run(
+        run(
+            request("南京下雪了。北京下雪了。"),
+            assets=assets,
+            adapters={"mock": fake},
+            observer=lambda k, e: events.append(e),
+        )
+    )
+    assert fake.ops == ["semantic_parse"] * 2
+    assert result.status == "needs_review" and result.issues == [code]
+    assert word not in str(events)
+    assert assets["evidence_checks"][-1][0]["code"] == code

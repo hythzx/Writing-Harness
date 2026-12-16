@@ -7,7 +7,7 @@ from decimal import Decimal
 from .provider import InferenceRequest, MockProvider, OpenAIProvider, Stop
 
 PROMPTS = {
-    "semantic_parse": "逐项提取所有事实、观点、推测、数字和否定，保留归属。引用原文 Unicode 字符半开区间。实体、版本、日期、数字列入保护字面量。仅背景、修辞可选。",
+    "semantic_parse": "逐项提取所有事实、观点、推测、数字和否定，保留归属。每个 evidence_refs 项提供 source_id 和 quote。quote 逐字复制同一来源中能唯一定位的连续原文短句，不加省略号，不要计算 start/end。protected_literals 仅列出该单元引句内原样出现且须保留的实体、版本、日期和数字，不得概括、翻译、改写数字或添加单位；没有则返回空数组。仅背景、修辞可选。",
     "expression_plan": "按意义规划模块，每个单元恰好安排一次或明确获准省略，遵守依赖顺序。只可省略可选单元。标记复杂限定与多来源。",
     "semantic_evaluate": "独立比对候选和指定单元的原始证据，检查覆盖、否定、归属、限定、数字和新增，列出错误。评分 0 到 1。",
     "global_coordinate": "仅提出必要的模块协调操作。reorder 给出完整顺序，drop_optional 仅限授权可选模块，merge_request 合并相邻两段，rewrite_transition 仅限单个过渡模块。无须修改返回空数组。",
